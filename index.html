@@ -186,6 +186,10 @@ html,body{
 .panel .iconBtn:active{box-shadow:none}
 /* 大厅里隐藏游戏 HUD */
 body.lobby .score,body.lobby .subscore,body.lobby .charge-wrap,body.lobby .top-btns{display:none}
+
+.panel .hardBtn{background:#ff7a59;color:#fff;margin-top:10px;font-size:17px;
+  min-width:190px;padding:13px 34px;box-shadow:0 6px 0 #c9502f}
+.panel .hardBtn:active{box-shadow:0 4px 0 #c9502f}
 </style>
 </head>
 <body class="lobby">
@@ -219,6 +223,7 @@ body.lobby .score,body.lobby .subscore,body.lobby .charge-wrap,body.lobby .top-b
   <div class="lobbyStat">最高分 <b id="startBest">0</b>　金币 <b id="startCoins">0</b></div>
   <h1 class="lobbyTitle">鲸鲸跳一跳</h1>
   <button id="startBtn" class="playBtn">▶ 开始游戏</button>
+  <button id="startHard" class="playBtn hardBtn">🔥 困难模式</button>
   <div class="lobbyBar">
     <button class="iconBtn" id="rankBtn"><span class="ico">🏆</span>排行榜</button>
     <button class="iconBtn" id="shopBtn"><span class="ico">🛒</span>商店</button>
@@ -237,13 +242,6 @@ body.lobby .score,body.lobby .subscore,body.lobby .charge-wrap,body.lobby .top-b
   <h3>设置</h3>
   <label class="row"><span>音效</span><input type="checkbox" id="setSfx" checked></label>
   <label class="row"><span>背景音乐</span><input type="checkbox" id="setBgm" checked></label>
-  <label class="row"><span>难度</span>
-    <select id="setDiff">
-      <option value="easy">简单</option>
-      <option value="normal" selected>普通</option>
-      <option value="hard">困难</option>
-    </select>
-  </label>
   <button id="clearBest" class="ghost">清除最高分</button>
   <button id="closeSet">关闭</button>
 </div>
@@ -605,6 +603,8 @@ function project(wx,wz,wy){
 }
 
 var state='ready',score=0,combo=0,chargePower=0,chargeStartTime=0,fullPlayed=false;
+var MODE='normal',HAZ={kind:null,v:0},BUFF={chicken:0,tea:0};
+player.stiff=0;player.scale=1;player.scaleCur=1;
 var platforms=[];
 var currentPlat=null,nextPlat=null;
 var particles=[],floatTexts=[],rings=[];
@@ -671,7 +671,8 @@ function makeNextPlatform(prev,dropFromSky){
   }
 
   var pl=createPlatform(prev.wx+dx,prev.wz+dz,half,style,dropFromSky);
-  pl.coin=(Math.random()<0.10);
+  pl.kind=pickKind();
+  pl.coin=(pl.kind==='normal')&&(Math.random()<0.10);
   return pl;
 }
 
@@ -709,7 +710,7 @@ function updateCamTarget(){
 
 function resetGame(){
   stopChargeSfx();
-  state='ready';score=0;combo=0;chargePower=0;fullPlayed=false;
+  state='ready';score=0;combo=0;chargePower=0;fullPlayed=false;HAZ.v=0;HAZ.kind=null;BUFF.chicken=0;BUFF.tea=0;player.stiff=0;player.scale=1;player.scaleCur=1;
   scoreTxt.textContent='0';comboTxt.textContent='0';chargeFill.style.width='0%';
   overlay.classList.remove('show');particles=[];floatTexts=[];rings=[];
 
@@ -773,7 +774,7 @@ function releaseCharge(){
     return;
   }
 
-  var p=clamp((performance.now()-chargeStartTime)/MAX_CHARGE_TIME,0,1);
+  var p=clamp((performance.now()-chargeStartTime)/(MAX_CHARGE_TIME*(1+0.5*player.stiff)),0,1);
   chargePower=p;
 
   var ddx=nextPlat.wx-currentPlat.wx;
@@ -781,7 +782,7 @@ function releaseCharge(){
   var len=Math.sqrt(ddx*ddx+ddz*ddz)||1;
   var ux=ddx/len, uz=ddz/len;
   // 跳跃距离只由蓄力决定（世界单位），方向朝下一个方块
-  var jumpDist=(p<0.04)?0:p*MAX_WORLD_DIST;
+  var jumpDist=(p<0.04)?0:p*MAX_WORLD_DIST*(1-0.3*player.stiff);
 
   player.fromWx=player.wx;player.fromWz=player.wz;player.fromWy=currentPlat.topY;
   player.toWx=player.wx+ux*jumpDist;
@@ -809,6 +810,7 @@ function settleOnPlatform(plat,landWx,landWz){
     player.wx=plat.wx;player.wz=plat.wz;
   }
   player.wy=plat.topY;
+  player.stiff=0;HAZ.v=0;HAZ.kind=null;
   player.rotation=0;
   player.squashX=1.2;player.squashY=0.82;
   state='ready';
@@ -816,18 +818,19 @@ function settleOnPlatform(plat,landWx,landWz){
 }
 
 function checkLanding(){
+  var tolH=1+(player.scale-1)*0.9;
   var np=nextPlat;
   var hitNext=false,hitCur=false;
 
-  if(np&&np.dropDone&&Math.abs(player.toWx-np.wx)<=np.half&&Math.abs(player.toWz-np.wz)<=np.half){
+  if(np&&np.dropDone&&Math.abs(player.toWx-np.wx)<=np.half*tolH&&Math.abs(player.toWz-np.wz)<=np.half*tolH){
     hitNext=true;
-  }else if(currentPlat&&Math.abs(player.toWx-currentPlat.wx)<=currentPlat.half&&Math.abs(player.toWz-currentPlat.wz)<=currentPlat.half){
+  }else if(currentPlat&&Math.abs(player.toWx-currentPlat.wx)<=currentPlat.half*tolH&&Math.abs(player.toWz-currentPlat.wz)<=currentPlat.half*tolH){
     hitCur=true;
   }
 
   if(hitNext){
     var centerDist=Math.sqrt(Math.pow(player.toWx-np.wx,2)+Math.pow(player.toWz-np.wz,2));
-    var perfect=centerDist<=Math.max(0.16,np.half*0.26);
+    var perfect=centerDist<=Math.max(0.16,np.half*0.26)*tolH;
 
     if(perfect){
       combo++;
@@ -846,6 +849,8 @@ function checkLanding(){
     if(score>bestScore){bestScore=score;bestTxt.textContent=bestScore;saveBest();}
     scoreTxt.textContent=score;
 
+    pickLandingItem(np);
+    tickBuffs();
     settleOnPlatform(np,player.toWx,player.toWz);
     spawnNewNextFromSky();
   }else if(hitCur){
@@ -872,6 +877,8 @@ function triggerGameOver(){
 function update(dt){
   bgTime+=dt;
   if(!started||paused)return;
+  updateHazard(dt);
+  player.scaleCur+=(player.scale-player.scaleCur)*Math.min(1,dt*10);
 
   for(var i=0;i<platforms.length;i++){
     var pl=platforms[i];
@@ -1180,7 +1187,7 @@ function drawCoinOn(pl){
 }
 
 function drawWhale3D(){
-  var th=clamp(Math.min(W,H)*0.19,86,130);
+  var th=clamp(Math.min(W,H)*0.19,86,130)*player.scaleCur;
   var p=project(player.wx,player.wz,player.wy);
   var sx=p.x,sy=p.y;
 
@@ -1237,7 +1244,9 @@ function draw(){
     drawPlatform3D(sorted[i],sorted[i]===nextPlat);
   }
 
-  for(var ci=0;ci<platforms.length;ci++){var cpl=platforms[ci];if(cpl.coin&&cpl.dropDone)drawCoinOn(cpl);}
+  for(var ci=0;ci<platforms.length;ci++){var cpl=platforms[ci];if(!cpl.dropDone)continue;if(cpl.coin)drawCoinOn(cpl);drawKindMarks(cpl);}
+  drawHazardBar();
+  drawBuffs();
   drawWhale3D();
   drawFX3D();
 }
@@ -1307,6 +1316,7 @@ function refreshStartBest(){ startBestEl.textContent=bestScore; }
 document.getElementById('startBtn').onclick=function(){
   initAudio();startBgm();
   started=true;paused=false;
+  if(MODE!=='hard')MODE='normal';
   document.body.classList.remove('lobby');
   startScreen.classList.remove('show');
   pauseScreen.classList.remove('show');
@@ -1356,17 +1366,168 @@ document.getElementById('setBgm').onchange=function(e){
   if(bgmGain)bgmGain.gain.value=bgmOn?0.20:0;
   if(bgmOn)startBgm();else stopBgm();
 };
-document.getElementById('setDiff').onchange=function(e){
-  diffKey=e.target.value;
-  try{localStorage.setItem('whale_jump_diff',diffKey);}catch(err){}
-  paused=true;
-  settingsScreen.classList.remove('show');
-  if(started){pauseScreen.classList.add('show');}
-  else{startScreen.classList.add('show');}
-};
 document.getElementById('clearBest').onclick=function(){
   bestScore=0;bestTxt.textContent='0';saveBest();refreshStartBest();toast('最高分已清除');
 };
+
+
+/* ================= 模式 / 机关 / 道具 ================= */
+function pickKind(){
+  if(MODE!=='hard')return 'normal';
+  var r=Math.random();
+  if(r<0.62)return 'normal';
+  if(r<0.74)return 'ice';
+  if(r<0.86)return 'fire';
+  if(r<0.93)return 'chicken';
+  return 'tea';
+}
+
+var HAZ_RATE={ice:0.22,fire:0.55};
+
+function updateHazard(dt){
+  if(state!=='ready'||!currentPlat){HAZ.v=Math.max(0,HAZ.v-dt*0.8);return;}
+  var k=currentPlat.kind;
+  if(k!=='ice'&&k!=='fire'){HAZ.v=Math.max(0,HAZ.v-dt*0.8);if(HAZ.v===0)HAZ.kind=null;return;}
+  HAZ.kind=k;
+  if(k==='ice')player.stiff=Math.min(1,player.stiff+dt*0.35);
+  HAZ.v+=HAZ_RATE[k]*dt;
+  if(HAZ.v>=1){
+    HAZ.v=0;HAZ.kind=null;
+    triggerHazard(k);
+  }
+}
+
+function triggerHazard(kind){
+  if(BUFF.tea>0){
+    BUFF.tea=0;
+    addFloatText(player.wx,player.wz,player.wy+1.2,'护盾破碎','#93c5fd');
+    toast('奶茶护盾挡下了');
+    spawnPerfectFX3D(player.wx,player.wz,player.wy);
+    return;
+  }
+  if(kind==='ice'){
+    toast('冻僵了，强制起跳');
+    var p=clamp(0.55*(1-player.stiff*0.25),0.2,0.95);
+    forcedJump(p);
+  }else{
+    toast('烫得跳开了');
+    var target=(Math.random()<0.5)?currentPlat:nextPlat;
+    if(!target)target=currentPlat;
+    bounceTo(target);
+  }
+}
+
+function forcedJump(power){
+  if(!nextPlat||!currentPlat)return;
+  stopChargeSfx();
+  chargeStartTime=performance.now()-power*MAX_CHARGE_TIME*(1+0.5*player.stiff);
+  chargePower=power;
+  state='charging';
+  releaseCharge();
+}
+
+function bounceTo(plat){
+  player.stiff=0;HAZ.v=0;HAZ.kind=null;
+  settleOnPlatform(plat,plat.wx,plat.wz);
+  player.squashX=1.35;player.squashY=0.7;
+  spawnDust3D(plat.wx,plat.wz,plat.topY,6);
+  tickBuffs();
+}
+
+function pickLandingItem(np){
+  if(!np||!np.kind)return;
+  if(np.kind==='chicken'){
+    np.kind='normal';
+    BUFF.chicken=3;player.scale=1.35;
+    addFloatText(np.wx,np.wz,np.topY+1.2,'鸡腿！变大','#fbbf24');
+    toast('鸡腿：3 次跳跃变大');
+  }else if(np.kind==='tea'){
+    np.kind='normal';
+    BUFF.tea=6;
+    addFloatText(np.wx,np.wz,np.topY+1.2,'奶茶！护盾','#a5b4fc');
+    toast('奶茶：一层护盾');
+  }
+}
+
+function tickBuffs(){
+  if(BUFF.chicken>0){
+    BUFF.chicken--;
+    if(BUFF.chicken===0){player.scale=1;}
+  }
+  if(BUFF.tea>0){
+    BUFF.tea--;
+  }
+}
+
+/* ---------- 绘制 ---------- */
+function drawKindMarks(pl){
+  var p=project(pl.wx,pl.wz,pl.topY+0.02);
+  if(pl.kind==='ice'){
+    ctx.save();ctx.globalAlpha=0.5;
+    ctx.strokeStyle='#7dd3fc';ctx.lineWidth=2;
+    ctx.beginPath();ctx.ellipse(p.x,p.y,ISO_X*pl.half*0.92,ISO_Y*pl.half*0.92,0,0,Math.PI*2);ctx.stroke();
+    ctx.globalAlpha=0.9;ctx.font=(U*0.42)+'px "Segoe UI Emoji",sans-serif';
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText('❄️',p.x,p.y-2);
+    ctx.restore();
+  }else if(pl.kind==='fire'){
+    ctx.save();ctx.globalAlpha=0.5;
+    ctx.strokeStyle='#fb923c';ctx.lineWidth=2;
+    ctx.beginPath();ctx.ellipse(p.x,p.y,ISO_X*pl.half*0.92,ISO_Y*pl.half*0.92,0,0,Math.PI*2);ctx.stroke();
+    ctx.globalAlpha=0.9;
+    var t=performance.now()*0.004;
+    ctx.font=(U*(0.42+0.06*Math.sin(t)))+'px "Segoe UI Emoji",sans-serif';
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText('🔥',p.x,p.y-2);
+    ctx.restore();
+  }else if(pl.kind==='chicken'||pl.kind==='tea'){
+    var emoji=pl.kind==='chicken'?'🍗':'🧋';
+    var bob=Math.sin(performance.now()*0.003+pl.wx)*0.05;
+    var q=project(pl.wx,pl.wz,pl.topY+0.22+bob);
+    ctx.save();ctx.font=(U*0.55)+'px "Segoe UI Emoji",sans-serif';
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(emoji,q.x,q.y);
+    ctx.restore();
+  }
+}
+
+function drawHazardBar(){
+  if(HAZ.v<=0.001||!HAZ.kind)return;
+  var w=W*0.62,h=9,x=(W-w)/2,y=Math.max(96,H*0.14);
+  ctx.save();
+  ctx.fillStyle='rgba(20,24,32,.35)';
+  ctx.beginPath();ctx.roundRect?ctx.roundRect(x,y,w,h,h/2):ctx.rect(x,y,w,h);ctx.fill();
+  var g=ctx.createLinearGradient(x,0,x+w,0);
+  if(HAZ.kind==='ice'){g.addColorStop(0,'#93c5fd');g.addColorStop(1,'#3b82f6');}
+  else{g.addColorStop(0,'#fca5a5');g.addColorStop(1,'#ef4444');}
+  ctx.fillStyle=g;
+  ctx.beginPath();ctx.roundRect?ctx.roundRect(x,y,w*Math.min(1,HAZ.v),h,h/2):ctx.rect(x,y,w*HAZ.v,h);ctx.fill();
+  ctx.restore();
+}
+
+function drawBuffs(){
+  var baseX=W-28,baseY=Math.max(120,H*0.18),gap=34,i=0;
+  ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.font=(U*0.42)+'px "Segoe UI Emoji",sans-serif';
+  if(BUFF.chicken>0){
+    ctx.fillText('🍗',baseX,baseY+i*gap);
+    ctx.font='bold 13px system-ui';ctx.fillStyle='#fbbf24';
+    ctx.fillText('x'+BUFF.chicken,baseX,baseY+i*gap+16);
+    ctx.font=(U*0.42)+'px "Segoe UI Emoji",sans-serif';i++;
+  }
+  if(BUFF.tea>0){
+    ctx.fillText('🧋',baseX,baseY+i*gap);
+    if(BUFF.tea>0){ctx.font='bold 13px system-ui';ctx.fillStyle='#a5b4fc';ctx.fillText('x'+BUFF.tea,baseX,baseY+i*gap+16);}
+  }
+  ctx.restore();
+}
+
+function startMode(m){
+  MODE=m;
+  try{localStorage.setItem('whale_mode',m);}catch(e){}
+  if(m==='hard'){toast('困难模式');}
+  document.getElementById('startBtn').click();
+}
 
 /* 排行榜 */
 var rankScreen=document.getElementById('rankScreen');
@@ -1414,6 +1575,8 @@ function openBag(){
   bagScreen.classList.add('show');
 }
 document.getElementById('shopBtn').onclick=openShop;
+document.getElementById('startHard').onclick=function(){startMode('hard');};
+document.getElementById('startBtn').addEventListener('click',function(){});
 document.getElementById('bagBtn').onclick=openBag;
 document.getElementById('closeShop').onclick=function(){shopScreen.classList.remove('show');startScreen.classList.add('show');};
 document.getElementById('closeBag').onclick=function(){bagScreen.classList.remove('show');startScreen.classList.add('show');};
@@ -1435,8 +1598,6 @@ buildSkins();
   try{ d=localStorage.getItem('whale_jump_diff'); }catch(e){}
   if(d&&DIFF[d]){
     diffKey=d;
-    var sel=document.getElementById('setDiff');
-    if(sel)sel.value=d;
   }
   refreshStartBest();
   refreshCoins();
